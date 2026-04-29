@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChoreDeck AI</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Personal workflow agent</p>
+          <h1>ChoreDeck AI</h1>
+        </div>
+        <div class="system-strip" aria-label="Privacy and connection status">
+          <span id="micState" class="state-pill">Mic idle</span>
+          <span id="cameraState" class="state-pill">Camera idle</span>
+          <span id="modelState" class="state-pill state-good">Local agent</span>
+        </div>
+      </header>
+
+      <main class="dashboard">
+        <section class="workspace" aria-labelledby="todayHeading">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Today deck</p>
+              <h2 id="todayHeading">Next best cards</h2>
+            </div>
+            <div class="deck-summary">
+              <span id="cardCount">0 cards</span>
+              <span id="doneCount">0 done</span>
+            </div>
+          </div>
+          <div id="clarificationBox" class="clarification hidden" role="status"></div>
+          <div id="cardDeck" class="card-deck" aria-live="polite"></div>
+        </section>
+
+        <aside class="side-rail" aria-label="Workflow context">
+          <section class="context-section">
+            <div class="section-head compact">
+              <h2>Context</h2>
+              <button id="clearSessionsBtn" class="text-button" type="button">Clear</button>
+            </div>
+            <div class="source-grid" aria-label="Context source toggles">
+              <label><input type="checkbox" checked data-source="email"> Email</label>
+              <label><input type="checkbox" checked data-source="notes"> Notes</label>
+              <label><input type="checkbox" checked data-source="reminders"> Reminders</label>
+              <label><input type="checkbox" checked data-source="shopping"> Shopping</label>
+            </div>
+          </section>
+
+          <section class="context-section">
+            <div class="section-head compact">
+              <h2>Timeline</h2>
+              <span id="timelineCount" class="muted">0</span>
+            </div>
+            <div id="timelineList" class="stack-list"></div>
+          </section>
+
+          <section class="context-section">
+            <div class="section-head compact">
+              <h2>Shopping</h2>
+              <span id="shoppingCount" class="muted">0</span>
+            </div>
+            <div id="shoppingList" class="stack-list"></div>
+          </section>
+
+          <section class="context-section">
+            <div class="section-head compact">
+              <h2>Session history</h2>
+              <span id="sessionCount" class="muted">0</span>
+            </div>
+            <div id="sessionList" class="stack-list"></div>
+          </section>
+        </aside>
+      </main>
+
+      <form id="inputForm" class="composer" aria-label="What needs doing input">
+        <div class="composer-preview hidden" id="imagePreviewWrap">
+          <img id="imagePreview" alt="Selected chore scene preview">
+          <button id="removeImageBtn" class="icon-button danger" type="button" title="Remove photo" aria-label="Remove photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <label class="sr-only" for="choreText">What needs doing?</label>
+        <textarea id="choreText" rows="1" placeholder="What needs doing?"></textarea>
+        <div class="composer-actions">
+          <button id="micBtn" class="icon-button" type="button" title="Start Chore Mode" aria-label="Start Chore Mode">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+          </button>
+          <button id="cameraBtn" class="icon-button" type="button" title="Add photo" aria-label="Add photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3"/></svg>
+          </button>
+          <button id="uploadBtn" class="icon-button" type="button" title="Upload photo" aria-label="Upload photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></svg>
+          </button>
+          <input id="fileInput" class="hidden" type="file" accept="image/*">
+          <button class="send-button" type="submit">Create</button>
+        </div>
+      </form>
+    </div>
+
+    <dialog id="cameraDialog" class="capture-dialog">
+      <div class="dialog-top">
+        <h2>Camera</h2>
+        <button id="closeCameraBtn" class="icon-button" type="button" title="Close camera" aria-label="Close camera">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <video id="cameraVideo" playsinline autoplay muted></video>
+      <canvas id="cameraCanvas" class="hidden"></canvas>
+      <div class="dialog-actions">
+        <button id="retakeBtn" class="secondary-button" type="button">Retake</button>
+        <button id="captureBtn" class="send-button" type="button">Capture</button>
+      </div>
+    </dialog>
+
+    <template id="emptyDeckTemplate">
+      <div class="empty-state">
+        <h2>No active cards</h2>
+        <p>Start with a chore, voice note, or photo.</p>
+      </div>
+    </template>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
