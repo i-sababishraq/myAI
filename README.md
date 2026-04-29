@@ -30,6 +30,16 @@ Use `localhost` rather than opening the file directly so browser microphone and 
 
 This repository includes `.github/workflows/pages.yml`, which deploys the `web/` directory to GitHub Pages on every push to `main`.
 
+For a brand-new repository, enable Pages once:
+
+```text
+GitHub repository -> Settings -> Pages -> Build and deployment -> Source -> GitHub Actions
+```
+
+If the first deployment fails with `Get Pages site failed`, the Pages site has not been enabled yet. After changing the setting above, rerun the failed workflow.
+
+The workflow also sets `enablement: true`. Fully automatic enablement requires a repository secret named `PAGES_ENABLEMENT_TOKEN` with permission to administer Pages; without that secret, the manual setting above is the normal GitHub Free path.
+
 GitHub Pages is enough for the static showcase:
 
 - dashboard UI
