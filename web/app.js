@@ -83,6 +83,7 @@ function bindEvents() {
     button.addEventListener("click", () => setMode(button.dataset.mode));
   });
   els.choreText.addEventListener("input", resizeComposer);
+  els.choreText.addEventListener("keydown", handleComposerKeydown);
   els.micBtn.addEventListener("click", toggleVoiceSession);
   els.cameraBtn.addEventListener("click", openCamera);
   els.uploadBtn.addEventListener("click", () => els.fileInput.click());
@@ -103,6 +104,20 @@ function bindEvents() {
       renderSourceCount();
     });
   });
+}
+
+function handleComposerKeydown(event) {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) {
+    return;
+  }
+  event.preventDefault();
+  if (!state.isProcessing) {
+    if (typeof els.inputForm.requestSubmit === "function") {
+      els.inputForm.requestSubmit();
+    } else {
+      els.inputForm.dispatchEvent(new Event("submit", { cancelable: true }));
+    }
+  }
 }
 
 function setMode(mode) {
@@ -192,6 +207,9 @@ function seedDemoCards() {
 
 async function handleSubmit(event) {
   event.preventDefault();
+  if (state.isProcessing) {
+    return;
+  }
   const text = els.choreText.value.trim();
   if (!text && !state.currentImage) {
     pulseClarification("Add a chore, voice note, or photo first.");
@@ -227,7 +245,13 @@ async function processInput(input) {
   await animatePipeline("understand");
   await animatePipeline("personalize");
 
-  const result = await createCards(input);
+  let result = await createCards(input);
+  if (!result || !Array.isArray(result.cards)) {
+    result = {
+      ...localAgent(input),
+      clarification: "The model response was incomplete, so ChoreDeck used the local fallback.",
+    };
+  }
   if (result.clarification) {
     pulseClarification(result.clarification);
   } else {
