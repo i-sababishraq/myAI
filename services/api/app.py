@@ -15,7 +15,7 @@ WEB_DIR = ROOT_DIR / "web"
 
 sys.path.append(str(MODEL_DIR))
 
-from gemma_adapter import is_gemma_configured, is_gemma_required, process_chore_input  # noqa: E402
+from gpt_adapter import get_gpt_model, is_gpt_configured, is_gpt_required, process_chore_input  # noqa: E402
 
 
 class ChoreInput(BaseModel):
@@ -59,13 +59,13 @@ def healthz() -> Dict[str, Any]:
 
 @app.get("/readyz")
 def readyz() -> Dict[str, Any]:
-    gemma_configured = is_gemma_configured()
-    if is_gemma_required() and not gemma_configured:
-        raise HTTPException(status_code=503, detail="Gemma endpoint is required but not configured.")
+    gpt_configured = is_gpt_configured()
+    if is_gpt_required() and not gpt_configured:
+        raise HTTPException(status_code=503, detail="GPT endpoint is required but not configured.")
     return {
         "ok": True,
-        "gemmaConfigured": gemma_configured,
-        "gemmaRequired": is_gemma_required(),
+        "gptConfigured": gpt_configured,
+        "gptRequired": is_gpt_required(),
         "webMounted": WEB_DIR.exists(),
     }
 
@@ -82,9 +82,9 @@ def process(input_payload: ChoreInput) -> Dict[str, Any]:
 def config() -> Dict[str, Any]:
     return {
         "apiMode": "azure-container-app",
-        "gemmaConfigured": is_gemma_configured(),
-        "gemmaRequired": is_gemma_required(),
-        "model": os.getenv("GEMMA_MODEL", "google/gemma-4-E2B-it"),
+        "gptConfigured": is_gpt_configured(),
+        "gptRequired": is_gpt_required(),
+        "model": get_gpt_model(),
     }
 
 

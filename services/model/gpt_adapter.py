@@ -9,37 +9,45 @@ from typing import Any, Dict, List, Set
 from prompts import CARD_SCHEMA_HINT, SYSTEM_PROMPT
 
 
-MODEL = os.getenv("GEMMA_MODEL", "google/gemma-4-E2B-it")
-BASE_URL = os.getenv("GEMMA_OPENAI_BASE_URL", "").rstrip("/")
-API_KEY = os.getenv("GEMMA_API_KEY", "")
-AUTH_HEADER = os.getenv("GEMMA_AUTH_HEADER", "Authorization")
-AUTH_SCHEME = os.getenv("GEMMA_AUTH_SCHEME", "Bearer")
-MAX_TOKENS = int(os.getenv("GEMMA_MAX_TOKENS", "900"))
-MAX_TOKENS_KEY = os.getenv("GEMMA_MAX_TOKENS_KEY", "max_tokens")
-TIMEOUT_SECONDS = int(os.getenv("GEMMA_TIMEOUT_SECONDS", "60"))
-REQUIRE_GEMMA = os.getenv("REQUIRE_GEMMA", "").lower() in {"1", "true", "yes", "on"}
-USE_RESPONSE_FORMAT = os.getenv("GEMMA_RESPONSE_FORMAT", "").lower() in {"1", "true", "yes", "on"}
+MODEL = os.getenv("GPT_MODEL", "gpt-5-nano")
+BASE_URL = os.getenv("GPT_OPENAI_BASE_URL", "").rstrip("/")
+API_KEY = os.getenv("GPT_API_KEY", "")
+AUTH_HEADER = os.getenv("GPT_AUTH_HEADER", "Authorization")
+AUTH_SCHEME = os.getenv("GPT_AUTH_SCHEME", "Bearer")
+MAX_TOKENS = int(os.getenv("GPT_MAX_TOKENS", "900"))
+MAX_TOKENS_KEY = os.getenv(
+    "GPT_MAX_TOKENS_KEY",
+    "max_completion_tokens" if MODEL.startswith("gpt-5") else "max_tokens",
+)
+TIMEOUT_SECONDS = int(os.getenv("GPT_TIMEOUT_SECONDS", "60"))
+REQUIRE_GPT = os.getenv("REQUIRE_GPT", "").lower() in {"1", "true", "yes", "on"}
+USE_RESPONSE_FORMAT = os.getenv("GPT_RESPONSE_FORMAT", "").lower() in {"1", "true", "yes", "on"}
+TEMPERATURE = os.getenv("GPT_TEMPERATURE", "")
 
 
-def is_gemma_configured():
+def get_gpt_model():
+    return MODEL
+
+
+def is_gpt_configured():
     auth_optional = AUTH_SCHEME.lower() in {"", "none", "false"}
     return bool(BASE_URL and (API_KEY or auth_optional))
 
 
-def is_gemma_required():
-    return REQUIRE_GEMMA
+def is_gpt_required():
+    return REQUIRE_GPT
 
 
 def process_chore_input(payload):
-    if is_gemma_configured():
+    if is_gpt_configured():
         try:
             return _call_openai_compatible(payload)
         except Exception as exc:  # pragma: no cover - fallback is intentional for demos.
-            if REQUIRE_GEMMA:
+            if REQUIRE_GPT:
                 raise
-            print(f"Gemma endpoint unavailable, using fallback: {exc}")
-    elif REQUIRE_GEMMA:
-        raise RuntimeError("Gemma endpoint is required but GEMMA_OPENAI_BASE_URL/GEMMA_API_KEY is not configured.")
+            print(f"GPT endpoint unavailable, using fallback: {exc}")
+    elif REQUIRE_GPT:
+        raise RuntimeError("GPT endpoint is required but GPT_OPENAI_BASE_URL/GPT_API_KEY is not configured.")
     return _fallback_agent(payload)
 
 
@@ -60,9 +68,10 @@ def _call_openai_compatible(payload):
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": content},
         ],
-        "temperature": 0.2,
         MAX_TOKENS_KEY: MAX_TOKENS,
     }
+    if TEMPERATURE.strip():
+        body["temperature"] = float(TEMPERATURE)
     if USE_RESPONSE_FORMAT:
         body["response_format"] = {"type": "json_object"}
 
@@ -90,18 +99,18 @@ def _open_json(request):
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Gemma endpoint returned HTTP {exc.code}: {detail[:600]}") from exc
+        raise RuntimeError(f"GPT endpoint returned HTTP {exc.code}: {detail[:600]}") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"Gemma endpoint connection failed: {exc.reason}") from exc
+        raise RuntimeError(f"GPT endpoint connection failed: {exc.reason}") from exc
 
 
 def _chat_endpoint():
     if BASE_URL.endswith("/chat/completions"):
         return BASE_URL
 
-    path = os.getenv("GEMMA_CHAT_COMPLETIONS_PATH")
+    path = os.getenv("GPT_CHAT_COMPLETIONS_PATH")
     if path is None:
-        path = "/chat/completions" if BASE_URL.endswith("/v1") else "/v1/chat/completions"
+        path = "/chat/completions" if BASE_URL.endswith("/v1") else "/openai/v1/chat/completions"
     path = path.strip()
     if not path:
         return BASE_URL
@@ -185,10 +194,10 @@ def _fallback_agent(payload):
     has_image = payload.get("type") in {"image", "mixed"}
     if has_image and not text:
         return {
-            "clarification": "Photo captured. Add one phrase for higher-confidence cards unless Gemma vision is configured.",
+            "clarification": "Photo captured. Add one phrase for higher-confidence cards unless GPT vision is configured.",
             "cards": [{
                 "title": "Review captured chore area",
-                "reason": "The server fallback cannot inspect pixels without a configured Gemma endpoint.",
+                "reason": "The server fallback cannot inspect pixels without a configured GPT endpoint.",
                 "actionType": "chore",
                 "steps": ["Name the visible chore", "Pick the first action", "Set a reminder if needed"],
                 "priority": "low",

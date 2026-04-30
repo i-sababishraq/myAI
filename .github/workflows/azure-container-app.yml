@@ -28,10 +28,11 @@ env:
   CONTAINER_APP_NAME: ${{ vars.AZURE_CONTAINER_APP_NAME || 'ca-myai-prod' }}
   CONTAINER_APP_ENVIRONMENT: ${{ vars.AZURE_CONTAINER_APP_ENVIRONMENT || 'cae-myai-prod' }}
   LOG_ANALYTICS_WORKSPACE: ${{ vars.AZURE_LOG_ANALYTICS_WORKSPACE || 'log-myai-prod' }}
-  GEMMA_MODEL: ${{ vars.GEMMA_MODEL || 'google/gemma-4-E2B-it' }}
-  GEMMA_CHAT_COMPLETIONS_PATH: ${{ vars.GEMMA_CHAT_COMPLETIONS_PATH || '/v1/chat/completions' }}
-  GEMMA_AUTH_HEADER: ${{ vars.GEMMA_AUTH_HEADER || 'Authorization' }}
-  GEMMA_AUTH_SCHEME: ${{ vars.GEMMA_AUTH_SCHEME || 'Bearer' }}
+  GPT_MODEL: ${{ vars.GPT_MODEL || 'gpt-5-nano' }}
+  GPT_CHAT_COMPLETIONS_PATH: ${{ vars.GPT_CHAT_COMPLETIONS_PATH || '/chat/completions' }}
+  GPT_AUTH_HEADER: ${{ vars.GPT_AUTH_HEADER || 'Authorization' }}
+  GPT_AUTH_SCHEME: ${{ vars.GPT_AUTH_SCHEME || 'Bearer' }}
+  GPT_MAX_TOKENS_KEY: ${{ vars.GPT_MAX_TOKENS_KEY || 'max_completion_tokens' }}
 
 jobs:
   deploy:
@@ -47,11 +48,11 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          GEMMA_OPENAI_BASE_URL: ${{ secrets.GEMMA_OPENAI_BASE_URL }}
-          GEMMA_API_KEY: ${{ secrets.GEMMA_API_KEY }}
+          GPT_OPENAI_BASE_URL: ${{ secrets.GPT_OPENAI_BASE_URL }}
+          GPT_API_KEY: ${{ secrets.GPT_API_KEY }}
         run: |
           set -euo pipefail
-          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID GEMMA_OPENAI_BASE_URL GEMMA_API_KEY; do
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID GPT_OPENAI_BASE_URL GPT_API_KEY; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing required GitHub secret: ${name}"
               exit 1
@@ -120,8 +121,8 @@ jobs:
 
       - name: Configure and update Container App
         env:
-          GEMMA_OPENAI_BASE_URL: ${{ secrets.GEMMA_OPENAI_BASE_URL }}
-          GEMMA_API_KEY: ${{ secrets.GEMMA_API_KEY }}
+          GPT_OPENAI_BASE_URL: ${{ secrets.GPT_OPENAI_BASE_URL }}
+          GPT_API_KEY: ${{ secrets.GPT_API_KEY }}
         run: |
           set -euo pipefail
           acr_login_server="${{ steps.infra.outputs.acr-login-server }}"
@@ -130,7 +131,7 @@ jobs:
           az containerapp secret set \
             --name "${CONTAINER_APP_NAME}" \
             --resource-group "${RESOURCE_GROUP}" \
-            --secrets gemma-api-key="${GEMMA_API_KEY}"
+            --secrets gpt-api-key="${GPT_API_KEY}"
 
           az containerapp registry set \
             --name "${CONTAINER_APP_NAME}" \
@@ -152,13 +153,14 @@ jobs:
               --image "${image_ref}" \
               --set-env-vars \
                 PORT=3100 \
-                REQUIRE_GEMMA=true \
-                GEMMA_OPENAI_BASE_URL="${GEMMA_OPENAI_BASE_URL}" \
-                GEMMA_API_KEY=secretref:gemma-api-key \
-                GEMMA_MODEL="${GEMMA_MODEL}" \
-                GEMMA_CHAT_COMPLETIONS_PATH="${GEMMA_CHAT_COMPLETIONS_PATH}" \
-                GEMMA_AUTH_HEADER="${GEMMA_AUTH_HEADER}" \
-                GEMMA_AUTH_SCHEME="${GEMMA_AUTH_SCHEME}"; then
+                REQUIRE_GPT=true \
+                GPT_OPENAI_BASE_URL="${GPT_OPENAI_BASE_URL}" \
+                GPT_API_KEY=secretref:gpt-api-key \
+                GPT_MODEL="${GPT_MODEL}" \
+                GPT_CHAT_COMPLETIONS_PATH="${GPT_CHAT_COMPLETIONS_PATH}" \
+                GPT_AUTH_HEADER="${GPT_AUTH_HEADER}" \
+                GPT_AUTH_SCHEME="${GPT_AUTH_SCHEME}" \
+                GPT_MAX_TOKENS_KEY="${GPT_MAX_TOKENS_KEY}"; then
               break
             fi
 

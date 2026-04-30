@@ -52,13 +52,13 @@ type FlashCard = {
 - GitHub Actions deploys the live app from `main`.
 - Bicep provisions Azure Container Apps, Azure Container Registry, and Log Analytics.
 - The Container App serves the static web UI and FastAPI API from the same HTTPS origin.
-- The API calls a configured OpenAI-compatible Gemma endpoint.
-- Azure production runs with `REQUIRE_GEMMA=true` so a missing model endpoint fails health checks.
+- The API calls a configured Azure OpenAI GPT endpoint.
+- Azure production runs with `REQUIRE_GPT=true` so a missing model endpoint fails health checks.
 
 ## Production Gaps
 
 - Add OAuth, encrypted token storage, and real Gmail/Calendar/Tasks sync.
 - Add persistent database storage.
-- Add a real ASR path for long audio when Gemma audio limits are insufficient.
+- Add a real ASR path for long audio when GPT audio limits are insufficient.
 - Add deeper safety filters around future model tool calls.
 - Complete Android foreground service and notification scheduling.

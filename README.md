@@ -9,7 +9,7 @@ The implemented showcase creates personalized flash cards from:
 - phone/web camera captures
 - optional context sources such as email, notes, reminders, and shopping
 
-The web app can still run as a standalone showcase, but the production path is Azure Container Apps plus a configured `google/gemma-4-E2B-it` OpenAI-compatible endpoint.
+The web app can still run as a standalone showcase, but the production path is Azure Container Apps plus a configured Azure OpenAI `gpt-5-nano` endpoint.
 
 ## Run The Web Showcase
 
@@ -34,7 +34,7 @@ This repository includes `.github/workflows/azure-container-app.yml`, which depl
 - static web frontend
 - Azure Container Apps HTTPS ingress
 - Azure Container Registry image build
-- Gemma runtime configuration through Container Apps secrets
+- GPT runtime configuration through Container Apps secrets
 
 Before running it, create the required GitHub secrets:
 
@@ -42,8 +42,8 @@ Before running it, create the required GitHub secrets:
 AZURE_CLIENT_ID
 AZURE_TENANT_ID
 AZURE_SUBSCRIPTION_ID
-GEMMA_OPENAI_BASE_URL
-GEMMA_API_KEY
+GPT_OPENAI_BASE_URL
+GPT_API_KEY
 ```
 
 Recommended repository variables:
@@ -51,14 +51,16 @@ Recommended repository variables:
 ```text
 AZURE_ACR_NAME=<globally-unique-lowercase-name>
 AZURE_LOCATION=eastus
-GEMMA_MODEL=google/gemma-4-E2B-it
+GPT_MODEL=gpt-5-nano
 ```
+
+`GPT_MODEL` should be the Azure OpenAI deployment name.
 
 Full setup details are in [docs/azure-live-deployment.md](docs/azure-live-deployment.md).
 
 ## Optional GitHub Pages Showcase
 
-`.github/workflows/pages.yml` is manual-only now. GitHub Pages is useful for a static UI preview, but it cannot run the FastAPI backend or Gemma service.
+`.github/workflows/pages.yml` is manual-only now. GitHub Pages is useful for a static UI preview, but it cannot run the FastAPI backend or GPT service.
 
 ## Optional Local API
 
@@ -74,27 +76,27 @@ Then set the browser console value:
 localStorage.setItem("assistantApiBase", "http://localhost:8080")
 ```
 
-Reload the web app. The API will use a configured Gemma endpoint when available, otherwise it returns the same deterministic fallback shape.
+Reload the web app. The API will use a configured GPT endpoint when available, otherwise it returns the same deterministic fallback shape.
 
-## Gemma Runtime Configuration
+## GPT Runtime Configuration
 
-The model adapter expects an OpenAI-compatible chat-completions endpoint:
+The GPT adapter expects the Azure OpenAI v1 chat-completions endpoint:
 
 ```bash
-export GEMMA_OPENAI_BASE_URL="http://localhost:8000/v1"
-export GEMMA_MODEL="google/gemma-4-E2B-it"
-export GEMMA_API_KEY="<endpoint-key>"
+export GPT_OPENAI_BASE_URL="https://<your-resource-name>.openai.azure.com/openai/v1"
+export GPT_MODEL="gpt-5-nano"
+export GPT_API_KEY="<endpoint-key>"
 python3 services/api/server.py
 ```
 
-For Azure production, the GitHub workflow sets `REQUIRE_GEMMA=true`, so a missing or broken model endpoint fails the deployment health check.
+For Azure production, the GitHub workflow sets `REQUIRE_GPT=true`, so a missing or broken model endpoint fails the deployment health check.
 
 ## Project Structure
 
 ```text
 web/                 Runnable browser showcase
 services/api/        Standard-library API server and contracts
-services/model/      Gemma adapter, fallback generator, prompts
+services/model/      GPT adapter, fallback generator, prompts
 android/app/         Android phone Compose scaffold
 android/wear/        Wear OS Compose scaffold
 docs/                Architecture notes

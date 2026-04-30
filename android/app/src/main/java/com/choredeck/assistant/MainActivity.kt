@@ -75,7 +75,7 @@ fun ChoreDeckScreen() {
         if (bitmap != null) {
             cards.add(0, FlashCardUi(
                 title = "Review captured chore area",
-                reason = "Photo captured. Send it to the Gemma endpoint to generate visual cards.",
+                reason = "Photo captured. Send it to the GPT endpoint to generate visual cards.",
                 source = "From photo",
                 confidence = 72,
             ))

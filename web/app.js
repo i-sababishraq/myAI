@@ -279,7 +279,7 @@ async function processInput(input) {
   state.cards.unshift(...newCards);
   await animatePipeline("approval");
   setProcessing(false);
-  setModelState(state.modelMode === "remote" ? "Gemma live" : "Local fallback", state.modelMode === "remote" ? "good" : "");
+  setModelState(state.modelMode === "remote" ? "GPT live" : "Local fallback", state.modelMode === "remote" ? "good" : "");
   render();
 }
 
@@ -312,7 +312,7 @@ async function createCards(input) {
   if (apiFailed) {
     return {
       ...fallback,
-      clarification: fallback.clarification || "Live Gemma service was unavailable, so this card used the browser fallback.",
+      clarification: fallback.clarification || "Live GPT service was unavailable, so this card used the browser fallback.",
     };
   }
   return fallback;
@@ -328,7 +328,7 @@ async function loadRuntimeConfig() {
     }
     const config = await response.json();
     state.remoteApiAvailable = true;
-    setModelState(config.gemmaConfigured ? "Gemma live" : "Azure API", config.gemmaConfigured ? "good" : "");
+    setModelState(config.gptConfigured ? "GPT live" : "Azure API", config.gptConfigured ? "good" : "");
   } catch (error) {
     if (configuredApiBase()) {
       console.warn("Runtime API config unavailable.", error);
@@ -363,7 +363,7 @@ function localAgent(input) {
       clarification: "Photo captured. Add one short phrase if you want higher-confidence cards for this scene.",
       cards: [{
         title: "Review captured chore area",
-        reason: "The photo gives visual context, but the local showcase agent cannot inspect pixels without the Gemma endpoint.",
+        reason: "The photo gives visual context, but the local showcase agent cannot inspect pixels without the GPT endpoint.",
         actionType: "chore",
         steps: ["Name the visible chore", "Pick the first action", "Set a reminder if it is time-sensitive"],
         priority: "low",

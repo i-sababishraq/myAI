@@ -7,7 +7,7 @@ from socketserver import ThreadingMixIn
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "model"))
 
-from gemma_adapter import process_chore_input  # noqa: E402
+from gpt_adapter import process_chore_input  # noqa: E402
 
 
 HOST = os.getenv("ASSISTANT_API_HOST", "127.0.0.1")
