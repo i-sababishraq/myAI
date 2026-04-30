@@ -3,6 +3,10 @@ const state = {
   sessions: [],
   shopping: [],
   notes: [],
+  activeMode: "live",
+  pipelineStage: "capture",
+  isProcessing: false,
+  demoRunning: false,
   sourceToggles: {
     email: true,
     notes: true,
@@ -18,6 +22,17 @@ const state = {
 
 const els = {
   cardDeck: document.querySelector("#cardDeck"),
+  modeButtons: document.querySelectorAll("[data-mode]"),
+  demoBtn: document.querySelector("#demoBtn"),
+  activeModeLabel: document.querySelector("#activeModeLabel"),
+  captureSource: document.querySelector("#captureSource"),
+  transcriptLine: document.querySelector("#transcriptLine"),
+  processingBanner: document.querySelector("#processingBanner"),
+  voiceBars: document.querySelector("#voiceBars"),
+  agentPipeline: document.querySelector("#agentPipeline"),
+  focusCard: document.querySelector("#focusCard"),
+  focusClock: document.querySelector("#focusClock"),
+  sourceCount: document.querySelector("#sourceCount"),
   inputForm: document.querySelector("#inputForm"),
   choreText: document.querySelector("#choreText"),
   micBtn: document.querySelector("#micBtn"),
@@ -63,6 +78,10 @@ function init() {
 
 function bindEvents() {
   els.inputForm.addEventListener("submit", handleSubmit);
+  els.demoBtn.addEventListener("click", runShowcase);
+  els.modeButtons.forEach((button) => {
+    button.addEventListener("click", () => setMode(button.dataset.mode));
+  });
   els.choreText.addEventListener("input", resizeComposer);
   els.micBtn.addEventListener("click", toggleVoiceSession);
   els.cameraBtn.addEventListener("click", openCamera);
@@ -81,22 +100,93 @@ function bindEvents() {
   document.querySelectorAll("[data-source]").forEach((input) => {
     input.addEventListener("change", (event) => {
       state.sourceToggles[event.target.dataset.source] = event.target.checked;
+      renderSourceCount();
     });
   });
 }
 
+function setMode(mode) {
+  state.activeMode = mode;
+  els.modeButtons.forEach((button) => {
+    button.classList.toggle("active", button.dataset.mode === mode);
+  });
+  const label = {
+    live: "Live Deck",
+    demo: "Demo Theater",
+    privacy: "Privacy View",
+  }[mode] || "Live Deck";
+  els.activeModeLabel.textContent = label;
+  if (mode === "privacy") {
+    setTranscript("Consent sessions are active. Raw media is treated as short-lived input.");
+  }
+}
+
+function setTranscript(message) {
+  els.transcriptLine.textContent = message;
+}
+
+function setProcessing(isProcessing) {
+  state.isProcessing = isProcessing;
+  els.processingBanner.classList.toggle("hidden", !isProcessing);
+}
+
+function setPipeline(stage) {
+  state.pipelineStage = stage;
+  renderPipeline();
+}
+
+function renderPipeline() {
+  const stages = ["capture", "understand", "personalize", "cards", "approval"];
+  const activeIndex = stages.indexOf(state.pipelineStage);
+  els.agentPipeline.querySelectorAll(".pipeline-step").forEach((step) => {
+    const index = stages.indexOf(step.dataset.stage);
+    step.classList.toggle("active", index === activeIndex);
+    step.classList.toggle("complete", index < activeIndex);
+  });
+}
+
+function animatePipeline(stage) {
+  setPipeline(stage);
+  return sleep(240);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 function seedDemoCards() {
-  state.cards.push({
-    id: uid("card"),
-    title: "Reset the kitchen counter",
-    reason: "High-visibility chore before the next meal block.",
-    actionType: "chore",
-    steps: ["Clear dishes and mail", "Wipe the main prep area", "Move stray items to their rooms"],
-    priority: "medium",
-    dueAt: addMinutes(45),
-    sourceRefs: [{ type: "text", label: "Demo routine" }],
-    confidence: 0.86,
-    status: "new",
+  state.cards.push(
+    {
+      id: uid("card"),
+      title: "Reset the kitchen counter",
+      reason: "High-visibility chore before the next meal block.",
+      actionType: "chore",
+      steps: ["Clear dishes and mail", "Wipe the main prep area", "Move stray items to their rooms"],
+      priority: "medium",
+      dueAt: addMinutes(45),
+      sourceRefs: [{ type: "text", label: "Demo routine" }],
+      confidence: 0.86,
+      status: "new",
+    },
+    {
+      id: uid("card"),
+      title: "Add shopping item: Detergent",
+      reason: "Restock item detected from the chore plan.",
+      actionType: "shopping",
+      steps: ["Confirm the preferred brand", "Add to shopping list", "Mark done after purchase"],
+      priority: "low",
+      dueAt: undefined,
+      sourceRefs: [{ type: "text", label: "From note" }],
+      confidence: 0.91,
+      status: "new",
+    }
+  );
+  state.sessions.push({
+    id: uid("input"),
+    type: "text",
+    text: "clean kitchen before guests arrive and buy detergent",
+    createdAt: nowIso(),
+    source: "web",
   });
 }
 
@@ -127,7 +217,15 @@ async function handleSubmit(event) {
 
 async function processInput(input) {
   state.sessions.unshift(input);
+  if (!state.demoRunning) {
+    setMode("live");
+  }
+  setTranscript(input.text || input.transcript || input.imageRefs?.[0] || "Captured chore context");
+  await animatePipeline("capture");
+  setProcessing(true);
   setModelState("Thinking", "hot");
+  await animatePipeline("understand");
+  await animatePipeline("personalize");
 
   const result = await createCards(input);
   if (result.clarification) {
@@ -142,7 +240,10 @@ async function processInput(input) {
     status: "new",
   }));
 
+  await animatePipeline("cards");
   state.cards.unshift(...newCards);
+  await animatePipeline("approval");
+  setProcessing(false);
   setModelState(apiBase() ? "Gemma endpoint" : "Local agent", "good");
   render();
 }
@@ -346,6 +447,8 @@ async function startVoiceSession() {
   state.isListening = true;
   els.micBtn.classList.add("active");
   setMicState("Mic active", "hot");
+  els.captureSource.textContent = "Voice";
+  setTranscript("Listening for a chore, reminder, or shopping item.");
 
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SpeechRecognition) {
@@ -359,6 +462,7 @@ async function startVoiceSession() {
         .map((result) => result[0].transcript)
         .join(" ");
       els.choreText.value = transcript;
+      setTranscript(transcript || "Listening");
       resizeComposer();
     };
     state.recognition.onend = () => {
@@ -403,6 +507,71 @@ async function submitVoiceTranscript(transcript) {
     createdAt: nowIso(),
     source: "web",
   });
+}
+
+async function runShowcase() {
+  if (state.demoRunning) return;
+  state.demoRunning = true;
+  setMode("demo");
+  els.demoBtn.textContent = "Running";
+  setTranscript("Voice: clean the kitchen before guests arrive, buy detergent, and remind me after lunch.");
+  els.captureSource.textContent = "Demo voice + photo";
+  els.voiceBars.classList.add("active");
+  await animatePipeline("capture");
+  await sleep(520);
+  els.voiceBars.classList.remove("active");
+
+  const demoImage = makeDemoImage();
+  setSelectedImage({ name: "demo-kitchen-counter.png", dataUrl: demoImage });
+  await processInput({
+    id: uid("input"),
+    type: "mixed",
+    text: "clean the kitchen before guests arrive and buy detergent and remind me after lunch",
+    imageRefs: ["demo-kitchen-counter.png"],
+    imagePreview: demoImage,
+    createdAt: nowIso(),
+    source: "web",
+  });
+
+  const shoppingCard = state.cards.find((card) => card.actionType === "shopping");
+  if (shoppingCard) {
+    shoppingCard.status = "approved";
+    if (!state.shopping.some((item) => item.cardId === shoppingCard.id)) {
+      state.shopping.unshift({ cardId: shoppingCard.id, label: cleanItemLabel(shoppingCard.title), done: false });
+    }
+  }
+  clearSelectedImage();
+  setTranscript("Showcase complete: context became cards, timeline, and shopping actions.");
+  els.demoBtn.textContent = "Run showcase";
+  state.demoRunning = false;
+  render();
+}
+
+function makeDemoImage() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 960;
+  canvas.height = 560;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#f4efe4";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#c7b99d";
+  ctx.fillRect(0, 360, canvas.width, 200);
+  ctx.fillStyle = "#7ca889";
+  ctx.fillRect(78, 96, 250, 168);
+  ctx.fillStyle = "#f8fbff";
+  ctx.fillRect(122, 132, 160, 94);
+  ctx.fillStyle = "#d7ddd8";
+  ctx.fillRect(420, 240, 290, 90);
+  ctx.fillStyle = "#66736d";
+  ctx.fillRect(448, 260, 234, 44);
+  ctx.fillStyle = "#e4b763";
+  ctx.fillRect(746, 184, 86, 160);
+  ctx.fillStyle = "#294038";
+  ctx.font = "700 34px system-ui, sans-serif";
+  ctx.fillText("Kitchen reset", 78, 440);
+  ctx.font = "500 22px system-ui, sans-serif";
+  ctx.fillText("Photo context for ChoreDeck AI", 78, 478);
+  return canvas.toDataURL("image/png");
 }
 
 function cleanupMic() {
@@ -479,6 +648,8 @@ function setSelectedImage(image) {
   state.currentImage = image;
   els.imagePreview.src = image.dataUrl;
   els.imagePreviewWrap.classList.remove("hidden");
+  els.captureSource.textContent = "Photo";
+  setTranscript("Photo attached. Add a short note or create cards from the image.");
 }
 
 function clearSelectedImage() {
@@ -492,6 +663,9 @@ function render() {
   renderTimeline();
   renderShopping();
   renderSessions();
+  renderFocus();
+  renderPipeline();
+  renderSourceCount();
   renderCounts();
 }
 
@@ -513,6 +687,7 @@ function renderCards() {
         <span class="chip">${Math.round(card.confidence * 100)}% confidence</span>
         ${card.dueAt ? `<span class="chip warning">${formatTime(card.dueAt)}</span>` : ""}
       </div>
+      <div class="confidence-meter" aria-hidden="true"><span style="width: ${Math.round(card.confidence * 100)}%"></span></div>
       <div>
         <h3 class="card-title">${escapeHtml(card.title)}</h3>
         <p class="card-reason">${escapeHtml(card.reason)}</p>
@@ -530,6 +705,28 @@ function renderCards() {
     });
     els.cardDeck.appendChild(article);
   });
+}
+
+function renderFocus() {
+  const focus = state.cards.find((card) => card.status === "new") || state.cards.find((card) => card.status !== "dismissed");
+  els.focusClock.textContent = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date());
+  if (!focus) {
+    els.focusCard.innerHTML = `<strong>No active focus</strong><p>Create a card to start the deck.</p>`;
+    return;
+  }
+  els.focusCard.innerHTML = `
+    <strong>${escapeHtml(focus.title)}</strong>
+    <p>${escapeHtml(focus.reason)}</p>
+    <span class="chip source-${focus.sourceRefs[0]?.type || "text"}">${focus.priority} priority</span>
+  `;
+}
+
+function renderSourceCount() {
+  const enabled = Object.values(state.sourceToggles).filter(Boolean).length;
+  els.sourceCount.textContent = `${enabled} on`;
 }
 
 function handleCardAction(event) {
@@ -618,11 +815,16 @@ function renderCounts() {
 function setMicState(label, tone) {
   els.micState.textContent = label;
   els.micState.classList.toggle("state-hot", tone === "hot");
+  els.voiceBars.classList.toggle("active", tone === "hot");
 }
 
 function setCameraState(label, tone) {
   els.cameraState.textContent = label;
   els.cameraState.classList.toggle("state-hot", tone === "hot");
+  if (tone === "hot") {
+    els.captureSource.textContent = "Camera";
+    setTranscript("Camera is active. Capture a chore scene to create cards.");
+  }
 }
 
 function setModelState(label, tone) {
