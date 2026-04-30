@@ -18,6 +18,7 @@ type ChoreInput = {
   text?: string
   transcript?: string
   imageRefs?: string[]
+  imageDataUrls?: string[]
   createdAt: string
   source: "web" | "android" | "wear"
 }
@@ -46,10 +47,18 @@ type FlashCard = {
 - Each session input can be deleted independently.
 - Connected context sources should be individually toggleable.
 
+## Azure Deployment Topology
+
+- GitHub Actions deploys the live app from `main`.
+- Bicep provisions Azure Container Apps, Azure Container Registry, and Log Analytics.
+- The Container App serves the static web UI and FastAPI API from the same HTTPS origin.
+- The API calls a configured OpenAI-compatible Gemma endpoint.
+- Azure production runs with `REQUIRE_GEMMA=true` so a missing model endpoint fails health checks.
+
 ## Production Gaps
 
 - Add OAuth, encrypted token storage, and real Gmail/Calendar/Tasks sync.
 - Add persistent database storage.
 - Add a real ASR path for long audio when Gemma audio limits are insufficient.
-- Add safety filters and schema validation around model tool calls.
+- Add deeper safety filters around future model tool calls.
 - Complete Android foreground service and notification scheduling.

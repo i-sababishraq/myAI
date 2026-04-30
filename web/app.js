@@ -18,6 +18,8 @@ const state = {
   micStream: null,
   recognition: null,
   isListening: false,
+  remoteApiAvailable: false,
+  modelMode: "local",
 };
 
 const els = {
@@ -68,12 +70,21 @@ const uid = (prefix) => `${prefix}_${Math.random().toString(36).slice(2, 9)}_${D
 
 const nowIso = () => new Date().toISOString();
 
-const apiBase = () => localStorage.getItem("assistantApiBase") || "";
+const configuredApiBase = () => {
+  const base = window.CHOREDECK_API_BASE || localStorage.getItem("assistantApiBase") || "";
+  return base.replace(/\/$/, "");
+};
+
+const apiUrl = (path) => {
+  const base = configuredApiBase();
+  return base ? `${base}${path}` : path;
+};
 
 function init() {
   bindEvents();
   seedDemoCards();
   render();
+  loadRuntimeConfig();
 }
 
 function bindEvents() {
@@ -268,27 +279,61 @@ async function processInput(input) {
   state.cards.unshift(...newCards);
   await animatePipeline("approval");
   setProcessing(false);
-  setModelState(apiBase() ? "Gemma endpoint" : "Local agent", "good");
+  setModelState(state.modelMode === "remote" ? "Gemma live" : "Local fallback", state.modelMode === "remote" ? "good" : "");
   render();
 }
 
 async function createCards(input) {
-  const base = apiBase();
-  if (base) {
-    try {
-      const response = await fetch(`${base}/api/process`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sanitizeInputForApi(input)),
-      });
-      if (response.ok) {
-        return await response.json();
-      }
-    } catch (error) {
+  let apiFailed = false;
+  try {
+    const response = await fetch(apiUrl("/api/process"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sanitizeInputForApi(input)),
+    });
+    if (response.ok) {
+      state.remoteApiAvailable = true;
+      state.modelMode = "remote";
+      return await response.json();
+    }
+    const expectedStaticMiss = response.status === 404 && !configuredApiBase();
+    if (!expectedStaticMiss) {
+      apiFailed = true;
+      console.warn("Model API returned an error, using local fallback.", await response.text());
+    }
+  } catch (error) {
+    apiFailed = Boolean(configuredApiBase() || state.remoteApiAvailable);
+    if (apiFailed) {
       console.warn("Model API unavailable, using local fallback.", error);
     }
   }
-  return localAgent(input);
+  state.modelMode = "local";
+  const fallback = localAgent(input);
+  if (apiFailed) {
+    return {
+      ...fallback,
+      clarification: fallback.clarification || "Live Gemma service was unavailable, so this card used the browser fallback.",
+    };
+  }
+  return fallback;
+}
+
+async function loadRuntimeConfig() {
+  try {
+    const response = await fetch(apiUrl("/api/config"), {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) {
+      return;
+    }
+    const config = await response.json();
+    state.remoteApiAvailable = true;
+    setModelState(config.gemmaConfigured ? "Gemma live" : "Azure API", config.gemmaConfigured ? "good" : "");
+  } catch (error) {
+    if (configuredApiBase()) {
+      console.warn("Runtime API config unavailable.", error);
+    }
+  }
 }
 
 function sanitizeInputForApi(input) {

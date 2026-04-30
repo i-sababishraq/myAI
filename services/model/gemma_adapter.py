@@ -11,15 +11,35 @@ from prompts import CARD_SCHEMA_HINT, SYSTEM_PROMPT
 
 MODEL = os.getenv("GEMMA_MODEL", "google/gemma-4-E2B-it")
 BASE_URL = os.getenv("GEMMA_OPENAI_BASE_URL", "").rstrip("/")
-API_KEY = os.getenv("GEMMA_API_KEY", "local-dev")
+API_KEY = os.getenv("GEMMA_API_KEY", "")
+AUTH_HEADER = os.getenv("GEMMA_AUTH_HEADER", "Authorization")
+AUTH_SCHEME = os.getenv("GEMMA_AUTH_SCHEME", "Bearer")
+MAX_TOKENS = int(os.getenv("GEMMA_MAX_TOKENS", "900"))
+MAX_TOKENS_KEY = os.getenv("GEMMA_MAX_TOKENS_KEY", "max_tokens")
+TIMEOUT_SECONDS = int(os.getenv("GEMMA_TIMEOUT_SECONDS", "60"))
+REQUIRE_GEMMA = os.getenv("REQUIRE_GEMMA", "").lower() in {"1", "true", "yes", "on"}
+USE_RESPONSE_FORMAT = os.getenv("GEMMA_RESPONSE_FORMAT", "").lower() in {"1", "true", "yes", "on"}
+
+
+def is_gemma_configured():
+    auth_optional = AUTH_SCHEME.lower() in {"", "none", "false"}
+    return bool(BASE_URL and (API_KEY or auth_optional))
+
+
+def is_gemma_required():
+    return REQUIRE_GEMMA
 
 
 def process_chore_input(payload):
-    if BASE_URL:
+    if is_gemma_configured():
         try:
             return _call_openai_compatible(payload)
         except Exception as exc:  # pragma: no cover - fallback is intentional for demos.
+            if REQUIRE_GEMMA:
+                raise
             print(f"Gemma endpoint unavailable, using fallback: {exc}")
+    elif REQUIRE_GEMMA:
+        raise RuntimeError("Gemma endpoint is required but GEMMA_OPENAI_BASE_URL/GEMMA_API_KEY is not configured.")
     return _fallback_agent(payload)
 
 
@@ -41,22 +61,71 @@ def _call_openai_compatible(payload):
             {"role": "user", "content": content},
         ],
         "temperature": 0.2,
-        "response_format": {"type": "json_object"},
+        MAX_TOKENS_KEY: MAX_TOKENS,
     }
+    if USE_RESPONSE_FORMAT:
+        body["response_format"] = {"type": "json_object"}
+
+    headers = {
+        "Content-Type": "application/json",
+    }
+    if API_KEY:
+        headers[AUTH_HEADER] = _auth_value()
+
     request = urllib.request.Request(
-        f"{BASE_URL}/chat/completions",
+        _chat_endpoint(),
         data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {API_KEY}",
-            "Content-Type": "application/json",
-        },
+        headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=45) as response:
-        data = json.loads(response.read().decode("utf-8"))
+    data = _open_json(request)
     content_text = data["choices"][0]["message"]["content"]
-    parsed = json.loads(content_text)
+    parsed = _parse_model_json(content_text)
     return _validate_response(parsed, payload)
+
+
+def _open_json(request):
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Gemma endpoint returned HTTP {exc.code}: {detail[:600]}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Gemma endpoint connection failed: {exc.reason}") from exc
+
+
+def _chat_endpoint():
+    if BASE_URL.endswith("/chat/completions"):
+        return BASE_URL
+
+    path = os.getenv("GEMMA_CHAT_COMPLETIONS_PATH")
+    if path is None:
+        path = "/chat/completions" if BASE_URL.endswith("/v1") else "/v1/chat/completions"
+    path = path.strip()
+    if not path:
+        return BASE_URL
+    return f"{BASE_URL}/{path.lstrip('/')}"
+
+
+def _auth_value():
+    if AUTH_SCHEME.lower() in {"", "none", "false"}:
+        return API_KEY
+    return f"{AUTH_SCHEME} {API_KEY}"
+
+
+def _parse_model_json(content_text):
+    text = str(content_text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?", "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"```$", "", text).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        raise
 
 
 def _user_prompt(payload):

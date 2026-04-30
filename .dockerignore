@@ -1,0 +1,13 @@
+.git
+.github
+android
+docs
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.DS_Store
+node_modules
+dist
+build
+.gradle

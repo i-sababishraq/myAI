@@ -9,7 +9,7 @@ The implemented showcase creates personalized flash cards from:
 - phone/web camera captures
 - optional context sources such as email, notes, reminders, and shopping
 
-The web app is self-contained and runs without installing packages. The backend and mobile folders provide implementation-ready scaffolding for wiring the same contracts to `google/gemma-4-E2B-it` through a vLLM/OpenAI-compatible model server.
+The web app can still run as a standalone showcase, but the production path is Azure Container Apps plus a configured `google/gemma-4-E2B-it` OpenAI-compatible endpoint.
 
 ## Run The Web Showcase
 
@@ -26,35 +26,39 @@ http://localhost:4173
 
 Use `localhost` rather than opening the file directly so browser microphone and camera APIs can request permissions.
 
-## Deploy The Web Showcase On GitHub Pages
+## Deploy The Live Azure App
 
-This repository includes `.github/workflows/pages.yml`, which deploys the `web/` directory to GitHub Pages on every push to `main`.
+This repository includes `.github/workflows/azure-container-app.yml`, which deploys the complete live app on every relevant push to `main`:
 
-For a brand-new repository, enable Pages once:
+- FastAPI backend
+- static web frontend
+- Azure Container Apps HTTPS ingress
+- Azure Container Registry image build
+- Gemma runtime configuration through Container Apps secrets
+
+Before running it, create the required GitHub secrets:
 
 ```text
-GitHub repository -> Settings -> Pages -> Build and deployment -> Source -> GitHub Actions
+AZURE_CLIENT_ID
+AZURE_TENANT_ID
+AZURE_SUBSCRIPTION_ID
+GEMMA_OPENAI_BASE_URL
+GEMMA_API_KEY
 ```
 
-If the first deployment fails with `Get Pages site failed`, the Pages site has not been enabled yet. After changing the setting above, rerun the failed workflow.
+Recommended repository variables:
 
-The workflow also sets `enablement: true`. Fully automatic enablement requires a repository secret named `PAGES_ENABLEMENT_TOKEN` with permission to administer Pages; without that secret, the manual setting above is the normal GitHub Free path.
+```text
+AZURE_ACR_NAME=<globally-unique-lowercase-name>
+AZURE_LOCATION=eastus
+GEMMA_MODEL=google/gemma-4-E2B-it
+```
 
-GitHub Pages is enough for the static showcase:
+Full setup details are in [docs/azure-live-deployment.md](docs/azure-live-deployment.md).
 
-- dashboard UI
-- typed chore cards
-- browser microphone/camera permission flow
-- photo preview/upload fallback
-- deterministic local card generator
+## Optional GitHub Pages Showcase
 
-GitHub Pages is not enough for the production backend:
-
-- it cannot run the Python API server
-- it cannot host a GPU-backed Gemma 4 E2B-it model service
-- it cannot run OAuth token sync jobs or persistent databases
-
-For the full product, keep GitHub Pages for the marketing/showcase frontend and deploy the API/model stack separately on a backend platform with GPU support.
+`.github/workflows/pages.yml` is manual-only now. GitHub Pages is useful for a static UI preview, but it cannot run the FastAPI backend or Gemma service.
 
 ## Optional Local API
 
@@ -74,16 +78,16 @@ Reload the web app. The API will use a configured Gemma endpoint when available,
 
 ## Gemma Runtime Configuration
 
-The model adapter expects a vLLM/OpenAI-compatible endpoint:
+The model adapter expects an OpenAI-compatible chat-completions endpoint:
 
 ```bash
 export GEMMA_OPENAI_BASE_URL="http://localhost:8000/v1"
 export GEMMA_MODEL="google/gemma-4-E2B-it"
-export GEMMA_API_KEY="local-dev"
+export GEMMA_API_KEY="<endpoint-key>"
 python3 services/api/server.py
 ```
 
-The API contract is intentionally narrow: it sends normalized text, transcript, and image metadata to the model service and expects structured `FlashCard` proposals back.
+For Azure production, the GitHub workflow sets `REQUIRE_GEMMA=true`, so a missing or broken model endpoint fails the deployment health check.
 
 ## Project Structure
 

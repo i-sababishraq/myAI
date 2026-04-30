@@ -1,0 +1,209 @@
+name: Deploy Azure Live App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/azure-container-app.yml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "infra/**"
+      - "services/**"
+      - "web/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: azure-live-main
+  cancel-in-progress: true
+
+env:
+  RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-myai-prod' }}
+  LOCATION: ${{ vars.AZURE_LOCATION || 'eastus' }}
+  ACR_NAME: ${{ vars.AZURE_ACR_NAME || 'acrmyaiisababishraq' }}
+  CONTAINER_APP_NAME: ${{ vars.AZURE_CONTAINER_APP_NAME || 'ca-myai-prod' }}
+  CONTAINER_APP_ENVIRONMENT: ${{ vars.AZURE_CONTAINER_APP_ENVIRONMENT || 'cae-myai-prod' }}
+  LOG_ANALYTICS_WORKSPACE: ${{ vars.AZURE_LOG_ANALYTICS_WORKSPACE || 'log-myai-prod' }}
+  GEMMA_MODEL: ${{ vars.GEMMA_MODEL || 'google/gemma-4-E2B-it' }}
+  GEMMA_CHAT_COMPLETIONS_PATH: ${{ vars.GEMMA_CHAT_COMPLETIONS_PATH || '/v1/chat/completions' }}
+  GEMMA_AUTH_HEADER: ${{ vars.GEMMA_AUTH_HEADER || 'Authorization' }}
+  GEMMA_AUTH_SCHEME: ${{ vars.GEMMA_AUTH_SCHEME || 'Bearer' }}
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    environment: azure-production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate required configuration
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          GEMMA_OPENAI_BASE_URL: ${{ secrets.GEMMA_OPENAI_BASE_URL }}
+          GEMMA_API_KEY: ${{ secrets.GEMMA_API_KEY }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID GEMMA_OPENAI_BASE_URL GEMMA_API_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub secret: ${name}"
+              exit 1
+            fi
+          done
+          if ! [[ "${ACR_NAME}" =~ ^[a-z0-9]{5,50}$ ]]; then
+            echo "::error::AZURE_ACR_NAME must be 5-50 lowercase letters/numbers and globally unique."
+            exit 1
+          fi
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Prepare Azure CLI
+        run: |
+          set -euo pipefail
+          az extension add --name containerapp --upgrade
+          az provider register --namespace Microsoft.App --wait
+          az provider register --namespace Microsoft.ContainerRegistry --wait
+          az provider register --namespace Microsoft.OperationalInsights --wait
+
+      - name: Deploy Azure infrastructure
+        id: infra
+        run: |
+          set -euo pipefail
+          az group create \
+            --name "${RESOURCE_GROUP}" \
+            --location "${LOCATION}"
+
+          az deployment group create \
+            --name myai-live-infra \
+            --resource-group "${RESOURCE_GROUP}" \
+            --template-file infra/main.bicep \
+            --parameters \
+              location="${LOCATION}" \
+              acrName="${ACR_NAME}" \
+              containerAppName="${CONTAINER_APP_NAME}" \
+              containerAppsEnvironmentName="${CONTAINER_APP_ENVIRONMENT}" \
+              logAnalyticsWorkspaceName="${LOG_ANALYTICS_WORKSPACE}"
+
+          acr_login_server="$(az deployment group show \
+            --name myai-live-infra \
+            --resource-group "${RESOURCE_GROUP}" \
+            --query "properties.outputs.acrLoginServer.value" \
+            --output tsv)"
+
+          echo "acr-login-server=${acr_login_server}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build image in Azure Container Registry
+        id: image
+        run: |
+          set -euo pipefail
+          image_name="myai:${GITHUB_SHA}"
+          image_ref="${{ steps.infra.outputs.acr-login-server }}/${image_name}"
+
+          az acr build \
+            --registry "${ACR_NAME}" \
+            --image "${image_name}" \
+            .
+
+          echo "image-ref=${image_ref}" >> "${GITHUB_OUTPUT}"
+
+      - name: Configure and update Container App
+        env:
+          GEMMA_OPENAI_BASE_URL: ${{ secrets.GEMMA_OPENAI_BASE_URL }}
+          GEMMA_API_KEY: ${{ secrets.GEMMA_API_KEY }}
+        run: |
+          set -euo pipefail
+          acr_login_server="${{ steps.infra.outputs.acr-login-server }}"
+          image_ref="${{ steps.image.outputs.image-ref }}"
+
+          az containerapp secret set \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --secrets gemma-api-key="${GEMMA_API_KEY}"
+
+          az containerapp registry set \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --server "${acr_login_server}" \
+            --identity system
+
+          az containerapp ingress enable \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --type external \
+            --target-port 3100 \
+            --transport auto
+
+          for attempt in 1 2 3 4 5 6; do
+            if az containerapp update \
+              --name "${CONTAINER_APP_NAME}" \
+              --resource-group "${RESOURCE_GROUP}" \
+              --image "${image_ref}" \
+              --set-env-vars \
+                PORT=3100 \
+                REQUIRE_GEMMA=true \
+                GEMMA_OPENAI_BASE_URL="${GEMMA_OPENAI_BASE_URL}" \
+                GEMMA_API_KEY=secretref:gemma-api-key \
+                GEMMA_MODEL="${GEMMA_MODEL}" \
+                GEMMA_CHAT_COMPLETIONS_PATH="${GEMMA_CHAT_COMPLETIONS_PATH}" \
+                GEMMA_AUTH_HEADER="${GEMMA_AUTH_HEADER}" \
+                GEMMA_AUTH_SCHEME="${GEMMA_AUTH_SCHEME}"; then
+              break
+            fi
+
+            if [ "${attempt}" = "6" ]; then
+              echo "::error::Container App update failed after retries."
+              exit 1
+            fi
+            echo "Container App update failed, retrying after ACR role propagation..."
+            sleep 20
+          done
+
+      - name: Smoke test live app
+        id: smoke
+        run: |
+          set -euo pipefail
+          fqdn="$(az containerapp show \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --query "properties.configuration.ingress.fqdn" \
+            --output tsv)"
+          app_url="https://${fqdn}"
+          echo "app-url=${app_url}" >> "${GITHUB_OUTPUT}"
+
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            status="$(curl -sS -o /tmp/readyz.json -w "%{http_code}" "${app_url}/readyz" || true)"
+            if [ "${status}" = "200" ]; then
+              cat /tmp/readyz.json
+              echo "Live app is ready: ${app_url}"
+              exit 0
+            fi
+            echo "Waiting for live app readiness, attempt ${attempt}/12..."
+            sleep 15
+          done
+
+          echo "::error::Live app did not pass /readyz smoke test."
+          cat /tmp/readyz.json || true
+          exit 1
+
+      - name: Deployment summary
+        run: |
+          {
+            echo "### Azure live deployment"
+            echo ""
+            echo "- App URL: ${{ steps.smoke.outputs.app-url }}"
+            echo "- Container App: ${CONTAINER_APP_NAME}"
+            echo "- Resource group: ${RESOURCE_GROUP}"
+            echo "- Image: ${{ steps.image.outputs.image-ref }}"
+          } >> "${GITHUB_STEP_SUMMARY}"
