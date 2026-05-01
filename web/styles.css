@@ -37,6 +37,15 @@ input {
   font: inherit;
 }
 
+textarea {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+textarea::-webkit-scrollbar {
+  display: none;
+}
+
 button {
   cursor: pointer;
 }
@@ -338,6 +347,16 @@ button {
   border: 1px solid var(--line);
 }
 
+.shopping-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.shopping-item-body {
+  min-width: 0;
+}
+
 .muted {
   color: var(--muted);
   font-size: 0.85rem;
@@ -393,6 +412,7 @@ button {
   width: 100%;
   max-height: 148px;
   resize: none;
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 12px 14px;
@@ -576,9 +596,10 @@ button {
   --saffron: #efc56c;
   --clay: #e58d73;
   --orchid: #b9a3f4;
-  --paper: #fffaf0;
-  --paper-2: #f6ead8;
-  --paper-line: #ded1bd;
+  --paper: #e5eadf;
+  --paper-2: #d6dfd0;
+  --paper-line: #bdc8b6;
+  --paper-card: #f1ead8;
   --radius-xl: 26px;
   --radius-lg: 20px;
   --radius-md: 16px;
@@ -629,19 +650,6 @@ body {
 .brand-lockup {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.brand-mark {
-  width: 46px;
-  height: 46px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(143, 215, 162, 0.5);
-  border-radius: var(--radius-md);
-  color: var(--sage);
-  background: rgba(143, 215, 162, 0.12);
-  font-weight: 900;
 }
 
 .brand-lockup h1,
@@ -914,7 +922,7 @@ body {
   border-radius: var(--radius-lg);
   border: 1px solid var(--paper-line);
   border-left-width: 6px;
-  background: rgba(255, 250, 240, 0.96);
+  background: linear-gradient(180deg, var(--paper-card), #e9dfca);
   box-shadow: 0 16px 32px rgba(38, 34, 27, 0.1);
   animation: cardIn 260ms ease-out both;
 }
@@ -1056,6 +1064,7 @@ body {
   width: 100%;
   max-height: 148px;
   resize: none;
+  overflow-y: auto;
   border: 1px solid var(--stage-line);
   border-radius: var(--radius-md);
   padding: 13px 14px;
@@ -1149,7 +1158,7 @@ body {
   }
 
   .mode-nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 1fr;
   }
 
   .mode-button {

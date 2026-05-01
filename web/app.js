@@ -138,13 +138,8 @@ function setMode(mode) {
   });
   const label = {
     live: "Live Deck",
-    demo: "Demo Theater",
-    privacy: "Privacy View",
   }[mode] || "Live Deck";
   els.activeModeLabel.textContent = label;
-  if (mode === "privacy") {
-    setTranscript("Consent sessions are active. Raw media is treated as short-lived input.");
-  }
 }
 
 function setTranscript(message) {
@@ -581,10 +576,10 @@ async function submitVoiceTranscript(transcript) {
 async function runShowcase() {
   if (state.demoRunning) return;
   state.demoRunning = true;
-  setMode("demo");
+  setMode("live");
   els.demoBtn.textContent = "Running";
   setTranscript("Voice: clean the kitchen before guests arrive, buy detergent, and remind me after lunch.");
-  els.captureSource.textContent = "Demo voice + photo";
+  els.captureSource.textContent = "Showcase voice + photo";
   els.voiceBars.classList.add("active");
   await animatePipeline("capture");
   await sleep(520);
@@ -842,12 +837,21 @@ function renderTimeline() {
 function renderShopping() {
   els.shoppingList.innerHTML = state.shopping.length
     ? state.shopping.map((item) => `
-      <div class="stack-item">
-        <strong>${escapeHtml(item.label)}</strong>
-        <p>Added from approved card</p>
+      <div class="stack-item shopping-item">
+        <div class="shopping-item-body">
+          <strong>${escapeHtml(item.label)}</strong>
+          <p>Added from approved card</p>
+        </div>
+        <button class="mini-button danger" data-shopping="${escapeHtml(item.cardId)}" type="button">Remove</button>
       </div>
     `).join("")
     : `<div class="stack-item"><p>No shopping items yet.</p></div>`;
+  els.shoppingList.querySelectorAll("[data-shopping]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      state.shopping = state.shopping.filter((item) => item.cardId !== event.currentTarget.dataset.shopping);
+      render();
+    });
+  });
   els.shoppingCount.textContent = String(state.shopping.length);
 }
 
@@ -897,6 +901,9 @@ function setCameraState(label, tone) {
 }
 
 function setModelState(label, tone) {
+  if (!els.modelState) {
+    return;
+  }
   els.modelState.textContent = label;
   els.modelState.classList.toggle("state-hot", tone === "hot");
   els.modelState.classList.toggle("state-good", tone === "good");
