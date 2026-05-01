@@ -45,25 +45,27 @@ AZURE_CONTAINER_APP_ENVIRONMENT=cae-myai-prod
 AZURE_LOG_ANALYTICS_WORKSPACE=log-myai-prod
 GPT_MODEL=gpt-5-nano
 GPT_CHAT_COMPLETIONS_PATH=/chat/completions
-GPT_AUTH_HEADER=Authorization
-GPT_AUTH_SCHEME=Bearer
+GPT_AUTH_HEADER=api-key
+GPT_AUTH_SCHEME=none
 GPT_MAX_TOKENS_KEY=max_completion_tokens
 ```
 
 `AZURE_ACR_NAME` must be globally unique and can only contain lowercase letters and numbers.
+For Azure OpenAI API-key auth, `api-key` is the correct default header. Only switch to `Authorization` and `Bearer` if you are deliberately using Microsoft Entra ID or a different compatible gateway.
 
 ## Deployment Flow
 
 1. Push to `main` or run **Deploy Azure Live App** manually in GitHub Actions.
-2. GitHub validates required Azure and GPT secrets.
-3. GitHub logs in to Azure with OIDC.
-4. Bicep deploys the Azure infrastructure.
-5. Azure Container Registry builds the Docker image.
-6. The workflow stores `GPT_API_KEY` as a Container Apps secret.
-7. The Container App is updated to the new image with `REQUIRE_GPT=true`.
-8. The workflow smoke-tests `https://<app-url>/readyz`.
+2. The verify job compiles Python sources, runs API tests, and builds the Docker image.
+3. GitHub validates required Azure and GPT secrets.
+4. GitHub logs in to Azure with OIDC.
+5. Bicep deploys the Azure infrastructure.
+6. Azure Container Registry builds the Docker image.
+7. The workflow stores `GPT_API_KEY` as a Container Apps secret.
+8. The Container App is updated to the new image with `REQUIRE_GPT=true`.
+9. The workflow smoke-tests `https://<app-url>/readyz?deep=1`.
 
-`REQUIRE_GPT=true` is intentional. A live production deployment should fail clearly if the model endpoint is missing instead of silently using the browser fallback.
+`REQUIRE_GPT=true` is intentional. A live production deployment should fail clearly if the model endpoint is missing or unusable instead of silently using the browser fallback.
 
 ## GPT Runtime Settings
 
@@ -92,6 +94,7 @@ For a showcase, keep Container Apps at `minReplicas=0` and turn expensive model 
 - **Workflow fails before Azure login:** missing GitHub secrets.
 - **ACR name rejected:** set a unique `AZURE_ACR_NAME` repository variable.
 - **Image pull fails:** rerun the workflow; Azure role assignment propagation can lag.
-- **`/readyz` returns 503:** GPT is required but endpoint URL or API key is not visible to the Container App.
+- **`/readyz?deep=1` returns 503:** GPT is required but the endpoint URL, auth header, or API key is not valid inside the Container App.
+- **Model returns 401 or 403:** for Azure OpenAI API-key auth, use `GPT_AUTH_HEADER=api-key` and `GPT_AUTH_SCHEME=none`.
 - **Model returns non-JSON:** inspect the model logs, lower temperature, or enable `GPT_RESPONSE_FORMAT=true` only if supported.
 - **Mic/camera blocked:** use the Azure HTTPS URL. Production browser media APIs require a secure context.

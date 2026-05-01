@@ -1,28 +1,41 @@
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Set
 
-from prompts import CARD_SCHEMA_HINT, SYSTEM_PROMPT
+try:
+    from .prompts import CARD_SCHEMA_HINT, SYSTEM_PROMPT
+except ImportError:  # pragma: no cover - direct script execution fallback.
+    from prompts import CARD_SCHEMA_HINT, SYSTEM_PROMPT
 
 
 MODEL = os.getenv("GPT_MODEL", "gpt-5-nano")
 BASE_URL = os.getenv("GPT_OPENAI_BASE_URL", "").rstrip("/")
 API_KEY = os.getenv("GPT_API_KEY", "")
-AUTH_HEADER = os.getenv("GPT_AUTH_HEADER", "Authorization")
-AUTH_SCHEME = os.getenv("GPT_AUTH_SCHEME", "Bearer")
+AUTH_HEADER = os.getenv("GPT_AUTH_HEADER", "api-key")
+AUTH_SCHEME = os.getenv("GPT_AUTH_SCHEME", "none")
 MAX_TOKENS = int(os.getenv("GPT_MAX_TOKENS", "900"))
 MAX_TOKENS_KEY = os.getenv(
     "GPT_MAX_TOKENS_KEY",
     "max_completion_tokens" if MODEL.startswith("gpt-5") else "max_tokens",
 )
 TIMEOUT_SECONDS = int(os.getenv("GPT_TIMEOUT_SECONDS", "60"))
+PROBE_TIMEOUT_SECONDS = int(os.getenv("GPT_PROBE_TIMEOUT_SECONDS", "15"))
+PROBE_CACHE_SECONDS = int(os.getenv("GPT_PROBE_CACHE_SECONDS", "60"))
+PROBE_MAX_TOKENS = int(os.getenv("GPT_PROBE_MAX_TOKENS", "16"))
 REQUIRE_GPT = os.getenv("REQUIRE_GPT", "").lower() in {"1", "true", "yes", "on"}
 USE_RESPONSE_FORMAT = os.getenv("GPT_RESPONSE_FORMAT", "").lower() in {"1", "true", "yes", "on"}
 TEMPERATURE = os.getenv("GPT_TEMPERATURE", "")
+_PROBE_CACHE: dict[str, Any] = {
+    "checked_at": 0.0,
+    "ok": False,
+    "result": None,
+    "error": None,
+}
 
 
 def get_gpt_model():
@@ -30,8 +43,7 @@ def get_gpt_model():
 
 
 def is_gpt_configured():
-    auth_optional = AUTH_SCHEME.lower() in {"", "none", "false"}
-    return bool(BASE_URL and (API_KEY or auth_optional))
+    return bool(BASE_URL and (API_KEY or not _auth_enabled()))
 
 
 def is_gpt_required():
@@ -49,6 +61,57 @@ def process_chore_input(payload):
     elif REQUIRE_GPT:
         raise RuntimeError("GPT endpoint is required but GPT_OPENAI_BASE_URL/GPT_API_KEY is not configured.")
     return _fallback_agent(payload)
+
+
+def probe_gpt_connection(force=False):
+    if not is_gpt_configured():
+        raise RuntimeError("GPT endpoint is not configured.")
+
+    now = time.monotonic()
+    if not force and _PROBE_CACHE["checked_at"] and now - _PROBE_CACHE["checked_at"] < PROBE_CACHE_SECONDS:
+        if _PROBE_CACHE["ok"]:
+            return _PROBE_CACHE["result"]
+        raise RuntimeError(_PROBE_CACHE["error"])
+
+    request = urllib.request.Request(
+        _chat_endpoint(),
+        data=json.dumps({
+            "model": MODEL,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT.strip()},
+                {"role": "user", "content": "Respond with the single word ready."},
+            ],
+            MAX_TOKENS_KEY: PROBE_MAX_TOKENS,
+        }).encode("utf-8"),
+        headers=_request_headers(),
+        method="POST",
+    )
+
+    try:
+        data = _open_json(request, timeout=min(TIMEOUT_SECONDS, PROBE_TIMEOUT_SECONDS))
+        if not isinstance(data, dict) or not data.get("choices"):
+            raise RuntimeError("GPT probe returned an unexpected response shape.")
+        result = {
+            "ok": True,
+            "endpoint": _chat_endpoint(),
+            "model": MODEL,
+        }
+        _PROBE_CACHE.update({
+            "checked_at": now,
+            "ok": True,
+            "result": result,
+            "error": None,
+        })
+        return result
+    except Exception as exc:
+        message = str(exc)
+        _PROBE_CACHE.update({
+            "checked_at": now,
+            "ok": False,
+            "result": None,
+            "error": message,
+        })
+        raise RuntimeError(message) from exc
 
 
 def _call_openai_compatible(payload):
@@ -75,16 +138,10 @@ def _call_openai_compatible(payload):
     if USE_RESPONSE_FORMAT:
         body["response_format"] = {"type": "json_object"}
 
-    headers = {
-        "Content-Type": "application/json",
-    }
-    if API_KEY:
-        headers[AUTH_HEADER] = _auth_value()
-
     request = urllib.request.Request(
         _chat_endpoint(),
         data=json.dumps(body).encode("utf-8"),
-        headers=headers,
+        headers=_request_headers(),
         method="POST",
     )
     data = _open_json(request)
@@ -93,9 +150,22 @@ def _call_openai_compatible(payload):
     return _validate_response(parsed, payload)
 
 
-def _open_json(request):
+def _request_headers():
+    headers = {
+        "Content-Type": "application/json",
+    }
+    if API_KEY and _auth_enabled():
+        headers[AUTH_HEADER] = _auth_value()
+    return headers
+
+
+def _auth_enabled():
+    return AUTH_HEADER.strip().lower() not in {"", "none", "false"}
+
+
+def _open_json(request, timeout=TIMEOUT_SECONDS):
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")

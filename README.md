@@ -36,6 +36,8 @@ This repository includes `.github/workflows/azure-container-app.yml`, which depl
 - Azure Container Registry image build
 - GPT runtime configuration through Container Apps secrets
 
+The deploy workflow runs Python compilation, API tests, and a Docker image build before Azure login or resource changes.
+
 Before running it, create the required GitHub secrets:
 
 ```text
@@ -55,6 +57,7 @@ GPT_MODEL=gpt-5-nano
 ```
 
 `GPT_MODEL` should be the Azure OpenAI deployment name.
+For Azure OpenAI API-key auth, the deploy workflow now defaults to `GPT_AUTH_HEADER=api-key` and `GPT_AUTH_SCHEME=none`. Only override those variables if you are intentionally using a different OpenAI-compatible auth scheme.
 
 Full setup details are in [docs/azure-live-deployment.md](docs/azure-live-deployment.md).
 
@@ -67,7 +70,7 @@ Full setup details are in [docs/azure-live-deployment.md](docs/azure-live-deploy
 The static web app works on its own with a deterministic demo agent. To test the API contract:
 
 ```bash
-python3 services/api/server.py
+python -m services.api.server
 ```
 
 Then set the browser console value:
@@ -86,16 +89,23 @@ The GPT adapter expects the Azure OpenAI v1 chat-completions endpoint:
 export GPT_OPENAI_BASE_URL="https://<your-resource-name>.openai.azure.com/openai/v1"
 export GPT_MODEL="gpt-5-nano"
 export GPT_API_KEY="<endpoint-key>"
-python3 services/api/server.py
+python -m services.api.server
 ```
 
 For Azure production, the GitHub workflow sets `REQUIRE_GPT=true`, so a missing or broken model endpoint fails the deployment health check.
+
+## Run API Checks
+
+```bash
+python -m pip install -r services/api/requirements-dev.txt
+python -m pytest -q
+```
 
 ## Project Structure
 
 ```text
 web/                 Runnable browser showcase
-services/api/        Standard-library API server and contracts
+services/api/        FastAPI app, contracts, and optional local API server
 services/model/      GPT adapter, fallback generator, prompts
 android/app/         Android phone Compose scaffold
 android/wear/        Wear OS Compose scaffold
