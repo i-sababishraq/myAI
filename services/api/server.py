@@ -5,9 +5,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
 
-sys.path.append(str(Path(__file__).resolve().parents[1] / "model"))
+if __package__ in {None, ""}:
+    root_dir = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root_dir))
 
-from gpt_adapter import process_chore_input  # noqa: E402
+from services.model.gpt_adapter import process_chore_input  # noqa: E402
 
 
 HOST = os.getenv("ASSISTANT_API_HOST", "127.0.0.1")
